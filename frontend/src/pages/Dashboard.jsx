@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import API from '../services/api';
 
@@ -10,10 +10,11 @@ function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
 
   const user = JSON.parse(localStorage.getItem('user') || '{}');
 
-  // Fetch tasks from MongoDB
   const fetchTasks = async () => {
     try {
       setError('');
@@ -24,7 +25,6 @@ function Dashboard() {
         handleLogout();
         return;
       }
-
       setError(err.response?.data?.message || 'Could not load tasks');
     } finally {
       setLoading(false);
@@ -35,22 +35,17 @@ function Dashboard() {
     fetchTasks();
   }, []);
 
-  // Add a task
   const addTask = async (e) => {
     e.preventDefault();
-
     if (!newTask.trim()) return;
 
     try {
       setSaving(true);
       setError('');
-
-      const response = await API.post('/tasks', {
-        title: newTask.trim()
-      });
-
+      const response = await API.post('/tasks', { title: newTask.trim() });
       setTasks((previous) => [response.data.task, ...previous]);
       setNewTask('');
+      setFilter('all');
     } catch (err) {
       setError(err.response?.data?.message || 'Could not add task');
     } finally {
@@ -58,15 +53,12 @@ function Dashboard() {
     }
   };
 
-  // Mark task as completed or pending
   const toggleTask = async (task) => {
     try {
       setError('');
-
       const response = await API.put(`/tasks/${task._id}`, {
         completed: !task.completed
       });
-
       setTasks((previous) =>
         previous.map((item) =>
           item._id === task._id ? response.data.task : item
@@ -77,22 +69,16 @@ function Dashboard() {
     }
   };
 
-  // Delete a task
   const deleteTask = async (id) => {
     try {
       setError('');
-
       await API.delete(`/tasks/${id}`);
-
-      setTasks((previous) =>
-        previous.filter((task) => task._id !== id)
-      );
+      setTasks((previous) => previous.filter((task) => task._id !== id));
     } catch (err) {
       setError(err.response?.data?.message || 'Could not delete task');
     }
   };
 
-  // Logout
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
@@ -101,92 +87,294 @@ function Dashboard() {
 
   const completedCount = tasks.filter((task) => task.completed).length;
   const pendingCount = tasks.length - completedCount;
+  const progress = tasks.length
+    ? Math.round((completedCount / tasks.length) * 100)
+    : 0;
+
+  const filteredTasks = tasks.filter((task) => {
+    const matchesFilter =
+      filter === 'all' ||
+      (filter === 'pending' && !task.completed) ||
+      (filter === 'completed' && task.completed);
+
+    return (
+      matchesFilter &&
+      task.title.toLowerCase().includes(search.toLowerCase())
+    );
+  });
+
+  const firstName = user.name?.trim().split(' ')[0] || 'there';
 
   return (
     <div className="dashboard">
-      <header className="dashboard-header">
-        <div>
-          <h1>Task Manager</h1>
-          <p>Welcome, {user.name || 'User'}!</p>
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">t.</div>
+          <span>taskmate</span>
         </div>
 
-        <button className="logout-btn" onClick={handleLogout}>
-          Logout
-        </button>
-      </header>
+        <div className="sidebar-section">
+          <span className="sidebar-label">WORKSPACE</span>
 
-      <main className="dashboard-container">
-        <section className="stats">
-          <div className="stat-card">
-            <h2>{tasks.length}</h2>
-            <p>Total Tasks</p>
-          </div>
-
-          <div className="stat-card">
-            <h2>{pendingCount}</h2>
-            <p>Pending</p>
-          </div>
-
-          <div className="stat-card">
-            <h2>{completedCount}</h2>
-            <p>Completed</p>
-          </div>
-        </section>
-
-        <section className="task-section">
-          <h2>My Daily Tasks</h2>
-
-          <form className="task-input" onSubmit={addTask}>
-            <input
-              type="text"
-              placeholder="Enter a new task..."
-              value={newTask}
-              onChange={(e) => setNewTask(e.target.value)}
-            />
-
-            <button type="submit" disabled={saving || !newTask.trim()}>
-              {saving ? 'Adding...' : 'Add Task'}
+          <nav className="sidebar-nav">
+            <button
+              className={filter === 'all' ? 'nav-item active' : 'nav-item'}
+              onClick={() => setFilter('all')}
+            >
+              <span className="nav-symbol">▦</span>
+              <span>Overview</span>
             </button>
-          </form>
 
-          {error && <p className="error-message">{error}</p>}
+            <button
+              className={filter === 'pending' ? 'nav-item active' : 'nav-item'}
+              onClick={() => setFilter('pending')}
+            >
+              <span className="nav-symbol">◷</span>
+              <span>My tasks</span>
+              <span className="nav-count">{pendingCount}</span>
+            </button>
 
-          {loading ? (
-            <p>Loading your tasks...</p>
-          ) : (
-            <div className="task-list">
-              {tasks.map((task) => (
-                <div className="task-item" key={task._id}>
-                  <input
-                    type="checkbox"
-                    checked={task.completed}
-                    onChange={() => toggleTask(task)}
-                  />
+            <button
+              className={filter === 'completed' ? 'nav-item active' : 'nav-item'}
+              onClick={() => setFilter('completed')}
+            >
+              <span className="nav-symbol">✓</span>
+              <span>Completed</span>
+            </button>
+          </nav>
+        </div>
 
-                  <span className={task.completed ? 'completed' : ''}>
-                    {task.title}
-                  </span>
+        <div className="sidebar-bottom">
+          <div className="sidebar-user">
+            <div className="user-avatar">
+              {firstName.charAt(0).toUpperCase()}
+            </div>
+            <div className="user-details">
+              <strong>{user.name || 'User'}</strong>
+              <span>Personal workspace</span>
+            </div>
+          </div>
 
-                  <button
-                    className="delete-btn"
-                    onClick={() => deleteTask(task._id)}
-                  >
-                    Delete
-                  </button>
-                </div>
-              ))}
+          <button className="logout-btn" onClick={handleLogout}>
+            <span>↗</span>
+            Log out
+          </button>
+        </div>
+      </aside>
 
-              {tasks.length === 0 && (
-                <p className="empty-message">
-                  No tasks yet. Add your first task!
-                </p>
-              )}
+      <main className="dashboard-main">
+        <header className="topbar">
+          <div className="breadcrumb">
+            Workspace <span>/</span> Overview
+          </div>
+          <div className="topbar-date">PERSONAL WORKSPACE</div>
+        </header>
+
+        <div className="dashboard-container">
+          <section className="welcome-section">
+            <div>
+              <span className="welcome-tag">YOUR WORKSPACE</span>
+              <h1>Welcome back, {firstName}.</h1>
+              <p>Here's what's happening with your tasks.</p>
+            </div>
+            <div className="welcome-date">
+              <span className="date-dot" />
+              <span>All your work, in one place</span>
+            </div>
+          </section>
+
+          {error && (
+            <div className="error-message">
+              <span>{error}</span>
+              <button onClick={() => setError('')} aria-label="Dismiss error">
+                ×
+              </button>
             </div>
           )}
-        </section>
+
+          <section className="overview-grid">
+            <div className="overview-card">
+              <span className="overview-label">TOTAL TASKS</span>
+              <div className="overview-value">{tasks.length}</div>
+              <span className="overview-note">Across your workspace</span>
+            </div>
+
+            <div className="overview-card">
+              <span className="overview-label">TO DO</span>
+              <div className="overview-value">{pendingCount}</div>
+              <span className="overview-note">Still on your list</span>
+            </div>
+
+            <div className="overview-card">
+              <span className="overview-label">COMPLETED</span>
+              <div className="overview-value">{completedCount}</div>
+              <span className="overview-note">Tasks you've finished</span>
+            </div>
+
+            <div className="overview-card progress-overview">
+              <div className="progress-card-heading">
+                <span className="overview-label">OVERALL PROGRESS</span>
+                <strong>{progress}%</strong>
+              </div>
+              <div className="progress-track">
+                <div
+                  className="progress-fill"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+              <span className="overview-note">
+                {tasks.length === 0
+                  ? 'Your progress starts here'
+                  : `${completedCount} out of ${tasks.length} completed`}
+              </span>
+            </div>
+          </section>
+
+          <section className="task-section">
+            <div className="task-section-heading">
+              <div>
+                <span className="section-eyebrow">YOUR LIST</span>
+                <h2>My tasks</h2>
+                <p>Keep track of what needs to get done.</p>
+              </div>
+              <span className="task-total">
+                {tasks.length} {tasks.length === 1 ? 'task' : 'tasks'}
+              </span>
+            </div>
+
+            <form className="task-input" onSubmit={addTask}>
+              <span className="input-plus">＋</span>
+              <input
+                type="text"
+                placeholder="Add a task to your list..."
+                value={newTask}
+                onChange={(e) => setNewTask(e.target.value)}
+                maxLength={200}
+              />
+              <button type="submit" disabled={saving || !newTask.trim()}>
+                {saving ? 'Adding...' : 'Add task'}
+              </button>
+            </form>
+
+            <div className="task-toolbar">
+              <div className="filter-tabs">
+                {['all', 'pending', 'completed'].map((item) => (
+                  <button
+                    key={item}
+                    className={
+                      filter === item ? 'filter-tab selected' : 'filter-tab'
+                    }
+                    onClick={() => setFilter(item)}
+                    type="button"
+                  >
+                    {item === 'all'
+                      ? 'All'
+                      : item === 'pending'
+                        ? 'To do'
+                        : 'Completed'}
+                    {item === 'all' && (
+                      <span className="filter-count">{tasks.length}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              <div className="search-box">
+                <span>⌕</span>
+                <input
+                  type="search"
+                  placeholder="Search tasks"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="empty-state">
+                <div className="loading-spinner" />
+                <p>Loading tasks...</p>
+              </div>
+            ) : filteredTasks.length > 0 ? (
+              <div className="task-list">
+                {filteredTasks.map((task) => (
+                  <div className="task-item" key={task._id}>
+                    <label className="task-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={task.completed}
+                        onChange={() => toggleTask(task)}
+                      />
+                      <span className="custom-checkbox">
+                        {task.completed ? '✓' : ''}
+                      </span>
+                    </label>
+
+                    <span
+                      className={
+                        task.completed
+                          ? 'task-title completed'
+                          : 'task-title'
+                      }
+                    >
+                      {task.title}
+                    </span>
+
+                    <span
+                      className={
+                        task.completed
+                          ? 'task-status status-completed'
+                          : 'task-status status-pending'
+                      }
+                    >
+                      {task.completed ? 'Done' : 'To do'}
+                    </span>
+
+                    <button
+                      className="delete-btn"
+                      onClick={() => deleteTask(task._id)}
+                      aria-label={`Delete ${task.title}`}
+                      title="Delete task"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <div className="empty-icon">
+                  {search ? '⌕' : filter === 'completed' ? '✓' : '—'}
+                </div>
+                <h3>
+                  {search
+                    ? 'No matching tasks'
+                    : filter === 'completed'
+                      ? 'No completed tasks yet'
+                      : filter === 'pending'
+                        ? "You're all caught up"
+                        : 'Your list is empty'}
+                </h3>
+                <p>
+                  {search
+                    ? 'Try another search term.'
+                    : filter === 'all'
+                      ? 'Add your first task using the field above.'
+                      : 'Tasks will show up here when they match this filter.'}
+                </p>
+              </div>
+            )}
+          </section>
+
+          <footer className="dashboard-footer">
+            <span>taskmate</span>
+            <span>Simple tools. Clear focus.</span>
+          </footer>
+        </div>
       </main>
     </div>
   );
 }
 
 export default Dashboard;
+
